@@ -1,0 +1,151 @@
+{
+  "name": "Slack MIS Managers to Google Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "event": "message",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.channel }}"
+        },
+        "options": {}
+      },
+      "id": "slack-trigger",
+      "name": "Slack Trigger",
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      },
+      "notes": "Configure: Set channel to 'mis-managers' channel ID"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "condition-2",
+              "leftValue": "={{ $json.subtype }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-valid-messages",
+      "name": "Filter Valid Messages",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse TSV data from Slack message\nconst message = $input.first().json;\n\n// Get message metadata\nconst postedBy = message.user || message.username || 'Unknown';\nconst postedAt = message.ts \n  ? new Date(parseFloat(message.ts) * 1000).toISOString()\n  : new Date().toISOString();\n\n// Get the message text (TSV data)\nconst text = message.text || '';\n\n// Split into lines and filter empty lines\nconst lines = text.split('\\n').filter(line => line.trim());\n\nif (lines.length === 0) {\n  return [];\n}\n\n// First line is the header\nconst headers = lines[0].split('\\t').map(h => h.trim());\n\n// Add our extra columns to headers\nconst fullHeaders = [...headers, 'Message Posted By', 'Message Posted At'];\n\n// Parse data rows\nconst rows = [];\nfor (let i = 1; i < lines.length; i++) {\n  const values = lines[i].split('\\t').map(v => v.trim());\n  \n  // Create row object\n  const row = {};\n  headers.forEach((header, index) => {\n    row[header] = values[index] || '';\n  });\n  \n  // Add metadata columns\n  row['Message Posted By'] = postedBy;\n  row['Message Posted At'] = postedAt;\n  \n  rows.push({ json: row, headers: fullHeaders });\n}\n\n// Return first item with headers info for sheet setup, rest as data\nif (rows.length > 0) {\n  rows[0].json._headers = fullHeaders;\n}\n\nreturn rows;"
+      },
+      "id": "parse-tsv",
+      "name": "Parse TSV Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "google-sheets",
+      "name": "Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [850, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Configure: Set your Google Sheet ID and sheet name"
+    }
+  ],
+  "connections": {
+    "Slack Trigger": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Messages": {
+      "main": [
+        [
+          {
+            "node": "Parse TSV Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse TSV Data": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1
+}
